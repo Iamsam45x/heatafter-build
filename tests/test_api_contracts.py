@@ -60,6 +60,15 @@ def test_current_weather_contract(client: TestClient):
     assert {"apparent", "score", "level"} <= payload["risk"].keys()
 
 
+def test_current_weather_falls_back_when_provider_unavailable(client: TestClient):
+    with patch("main.fetch_weather", new_callable=AsyncMock, side_effect=TimeoutError):
+        response = client.get("/api/weather/current")
+
+    assert response.status_code == 200
+    assert "Illustrative fallback" in response.json()["source"]
+    assert response.json()["risk"]["level"] in {"Low", "Moderate", "High", "Critical"}
+
+
 def test_forecast_contract(client: TestClient):
     hours = {
         "time": [f"2026-12-17T{hour:02}:00" for hour in range(24)],
@@ -75,6 +84,15 @@ def test_forecast_contract(client: TestClient):
     assert payload["source"] == "Open-Meteo live"
     assert len(payload["hours"]) == 8
     assert {"time", "temperature", "apparent", "risk", "level"} <= payload["hours"][0].keys()
+
+
+def test_forecast_falls_back_when_provider_unavailable(client: TestClient):
+    with patch("main.fetch_weather", new_callable=AsyncMock, side_effect=TimeoutError):
+        response = client.get("/api/weather/forecast")
+
+    assert response.status_code == 200
+    assert response.json()["source"] == "Illustrative fallback"
+    assert len(response.json()["hours"]) == 8
 
 
 def test_rankings_and_comparison_contracts(client: TestClient):
@@ -102,6 +120,16 @@ def test_run_defaults_and_accepts_multiple_failures(client: TestClient):
     assert scenario_response.status_code == 200
     assert scenario_response.json()["tempDelta"] == 2
     assert scenario_response.json()["failedNodes"] >= 2
+
+
+def test_simulation_results_are_deterministic(client: TestClient):
+    payload = {"tempDelta": 4, "failed": ["P-02"]}
+
+    first = client.post("/api/simulation/run", json=payload)
+    second = client.post("/api/simulation/run", json=payload)
+
+    assert first.status_code == second.status_code == 200
+    assert first.json() == second.json()
 
 
 def test_openapi_documents_endpoint_response_schemas(client: TestClient):
