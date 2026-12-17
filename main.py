@@ -13,7 +13,16 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
-app = FastAPI(title="HeatAfter Simulation API", version="1.0.0")
+app = FastAPI(
+    title="HeatAfter Simulation API",
+    version="1.0.0",
+    description=(
+        "Illustrative heat-risk and infrastructure dependency simulations for a "
+        "synthetic Chicago district. Infrastructure and population values are "
+        "scenario inputs, not operational predictions. See response schemas and "
+        "endpoint descriptions for field meanings and validation behavior."
+    ),
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -76,6 +85,112 @@ ASSUMPTIONS = "Deterministic illustrative model. Dependency thresholds, capaciti
 DISTRICT_ASSUMPTIONS = "All infrastructure status, capacity, population served, dependencies and recovery estimates are synthetic scenario inputs."
 
 
+class HealthResponse(BaseModel):
+    status: Literal["ok"]
+    service: str
+    model: str
+
+
+class InfrastructureNode(BaseModel):
+    id: str = Field(description="Stable synthetic infrastructure identifier, such as P-01.")
+    name: str
+    type: InfraType
+    lat: float
+    lng: float
+    capacity: int = Field(description="Synthetic capacity score from 0 to 100.")
+    threshold: float = Field(description="Synthetic dependency or capacity threshold.")
+    dependencies: list[str]
+    population: int = Field(description="Synthetic population served estimate.")
+    recoveryHours: int = Field(description="Illustrative recovery estimate in hours.")
+    status: Literal["operational", "failed"]
+
+
+class InfrastructureResponse(BaseModel):
+    source: str
+    count: int
+    nodes: list[InfrastructureNode]
+
+
+class DistrictCenter(BaseModel):
+    lat: float
+    lng: float
+
+
+class DistrictResponse(BaseModel):
+    name: str
+    center: DistrictCenter
+    source: str
+    assumptions: str
+
+
+class HeatRiskResponse(BaseModel):
+    apparent: float
+    score: int = Field(ge=0, le=100)
+    level: Literal["Critical", "High", "Moderate", "Low"]
+
+
+class CurrentWeatherResponse(BaseModel):
+    temperature: float
+    humidity: float
+    apparentTemperature: float
+    windSpeed: float
+    time: str
+    source: str = Field(description="Live Open-Meteo attribution or the illustrative fallback notice.")
+    risk: HeatRiskResponse
+
+
+class ForecastHourResponse(BaseModel):
+    time: str
+    temperature: float
+    apparent: float
+    risk: int = Field(ge=0, le=100)
+    level: Literal["Critical", "High", "Moderate", "Low"]
+
+
+class ForecastResponse(BaseModel):
+    source: str
+    hours: list[ForecastHourResponse]
+
+
+class RiskRanking(InfrastructureNode):
+    risk: int = Field(ge=0, le=100)
+    priority: Literal["Immediate", "High", "Monitor", "Routine"]
+
+
+class TimelineEvent(BaseModel):
+    step: int
+    nodeId: str
+    name: str
+    reason: str
+
+
+class SimulationResult(BaseModel):
+    nodes: list[InfrastructureNode]
+    failedNodes: int
+    affectedPopulation: int
+    criticalInfrastructure: int
+    districtRisk: int = Field(ge=0, le=100)
+    riskLevel: Literal["Critical", "High", "Moderate", "Low"]
+    rankings: list[RiskRanking]
+    timeline: list[TimelineEvent]
+
+
+class SimulationResponse(SimulationResult):
+    tempDelta: int = Field(ge=0, le=6)
+    assumptions: str
+
+
+class ComparisonResponse(BaseModel):
+    baseline: SimulationResult
+    plusTwo: SimulationResult
+    plusFour: SimulationResult
+    plusSix: SimulationResult
+
+
+class ErrorResponse(BaseModel):
+    error: str
+
+
 def heat_level(temp: float, humidity: float) -> dict:
     apparent = temp + max(0, (humidity - 40) * .08) + max(0, temp - 27) * .12
     score = max(0, min(100, round((apparent - 22) * 5 + humidity * .12)))
@@ -121,8 +236,8 @@ def simulate(temp_delta: int = 0, failed: list[str] | None = None) -> dict:
 
 
 class ScenarioInput(BaseModel):
-    tempDelta: int = Field(ge=0, le=6)
-    failed: list[str] = Field(max_length=1)
+    tempDelta: int = Field(ge=0, le=6, description="Illustrative temperature increase in °C, from 0 to 6.")
+    failed: list[str] = Field(max_length=1, description="Zero or one known infrastructure ID to mark failed.")
 
     @field_validator("failed")
     @classmethod
@@ -133,8 +248,8 @@ class ScenarioInput(BaseModel):
 
 
 class SimulationRunInput(BaseModel):
-    tempDelta: int = Field(default=0, ge=0, le=6)
-    failed: list[str] = Field(default_factory=list)
+    tempDelta: int = Field(default=0, ge=0, le=6, description="Illustrative temperature increase in °C, from 0 to 6.")
+    failed: list[str] = Field(default_factory=list, description="Known infrastructure IDs to mark failed; defaults to an empty list.")
 
     @field_validator("failed")
     @classmethod
@@ -168,23 +283,23 @@ def weather_fallback() -> dict:
             "risk": heat_level(temperature, humidity)}
 
 
-@app.get("/api/health")
+@app.get("/api/health", response_model=HealthResponse, summary="Health check", description="Returns service identity and model provenance.")
 def health():
     return {"status": "ok", "service": "HeatAfter simulation API", "model": "deterministic illustrative dependency model"}
 
 
-@app.get("/api/infrastructure")
+@app.get("/api/infrastructure", response_model=InfrastructureResponse, summary="List infrastructure", description="Returns the synthetic infrastructure nodes used by the simulation. Coordinates and capacities are illustrative.")
 def get_infrastructure():
     return {"source": "Illustrative synthetic infrastructure dataset", "count": len(infrastructure), "nodes": infrastructure}
 
 
-@app.get("/api/district")
+@app.get("/api/district", response_model=DistrictResponse, summary="Get district metadata", description="Returns the illustrative district name, map center, and data assumptions.")
 def get_district():
     return {"name": "Central Chicago illustrative district", "center": center,
             "source": "Prepared illustrative geography; not verified municipal data", "assumptions": DISTRICT_ASSUMPTIONS}
 
 
-@app.get("/api/weather/current")
+@app.get("/api/weather/current", response_model=CurrentWeatherResponse, summary="Get current weather", description="Returns current weather and a derived heat-risk score. Falls back to explicitly labeled illustrative values when live weather is unavailable.")
 async def current_weather():
     try:
         data = await fetch_weather()
@@ -197,7 +312,7 @@ async def current_weather():
         return weather_fallback()
 
 
-@app.get("/api/weather/forecast")
+@app.get("/api/weather/forecast", response_model=ForecastResponse, summary="Get hourly heat forecast", description="Returns up to eight forecast points sampled three hours apart. Source identifies live or illustrative fallback data.")
 async def weather_forecast():
     try:
         hourly = (await fetch_weather(hourly=True))["hourly"]
@@ -217,26 +332,26 @@ async def weather_forecast():
             for i in range(8)]}
 
 
-@app.get("/api/risk/rankings")
-def risk_rankings(tempDelta: int = Query(default=0, ge=0, le=6), failed: list[str] = Query(default=[])):
+@app.get("/api/risk/rankings", response_model=list[RiskRanking], summary="Rank infrastructure risk", description="Returns infrastructure ordered by descending risk. Repeat the failed query parameter to include multiple failed node IDs.", responses={422: {"description": "Invalid temperature delta or unknown infrastructure ID."}})
+def risk_rankings(tempDelta: int = Query(default=0, ge=0, le=6, description="Illustrative temperature increase in °C, from 0 to 6."), failed: list[str] = Query(default=[], description="Known infrastructure ID to mark failed; may be repeated.")):
     if any(node_id not in known_ids for node_id in failed):
         raise HTTPException(status_code=422, detail="Invalid scenario inputs")
     return simulate(tempDelta, failed)["rankings"]
 
 
-@app.get("/api/simulation/results")
+@app.get("/api/simulation/results", response_model=ComparisonResponse, summary="Get comparison scenarios", description="Returns baseline and preconfigured plus-two, plus-four, and plus-six illustrative scenarios.")
 def simulation_results():
     return {"baseline": simulate(), "plusTwo": simulate(2, ["P-02"]),
             "plusFour": simulate(4, ["P-02", "W-03"]),
             "plusSix": simulate(6, ["P-01", "P-04", "W-03"])}
 
 
-@app.post("/api/simulation/run")
+@app.post("/api/simulation/run", response_model=SimulationResponse, summary="Run simulation", description="Runs a simulation. Both input fields are optional: tempDelta defaults to 0 and failed defaults to an empty list. Multiple known failed IDs are allowed.")
 def run_simulation(inputs: SimulationRunInput = SimulationRunInput()):
     return {**simulate(inputs.tempDelta, inputs.failed), "tempDelta": inputs.tempDelta, "assumptions": ASSUMPTIONS}
 
 
-@app.post("/api/simulation/scenario")
+@app.post("/api/simulation/scenario", response_model=SimulationResponse, summary="Run validated scenario", description="Runs a scenario with required tempDelta (0–6) and failed (zero or one known infrastructure ID). Invalid JSON or scenario input returns HTTP 400 with an error field.", responses={400: {"model": ErrorResponse, "description": "Malformed JSON or invalid scenario input."}})
 async def run_scenario(request: Request):
     try:
         body = await request.json()

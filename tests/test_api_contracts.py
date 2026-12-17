@@ -104,6 +104,31 @@ def test_run_defaults_and_accepts_multiple_failures(client: TestClient):
     assert scenario_response.json()["failedNodes"] >= 2
 
 
+def test_openapi_documents_endpoint_response_schemas(client: TestClient):
+    document = client.get("/openapi.json").json()
+    paths = document["paths"]
+
+    expected_responses = {
+        ("/api/health", "get"): "HealthResponse",
+        ("/api/infrastructure", "get"): "InfrastructureResponse",
+        ("/api/district", "get"): "DistrictResponse",
+        ("/api/weather/current", "get"): "CurrentWeatherResponse",
+        ("/api/weather/forecast", "get"): "ForecastResponse",
+        ("/api/simulation/results", "get"): "ComparisonResponse",
+        ("/api/simulation/run", "post"): "SimulationResponse",
+        ("/api/simulation/scenario", "post"): "SimulationResponse",
+    }
+    for (path, method), schema_name in expected_responses.items():
+        response_schema = paths[path][method]["responses"]["200"]["content"]["application/json"]["schema"]
+        assert response_schema["$ref"] == f"#/components/schemas/{schema_name}"
+
+    rankings_schema = paths["/api/risk/rankings"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
+    assert rankings_schema["items"]["$ref"] == "#/components/schemas/RiskRanking"
+    error_schema = paths["/api/simulation/scenario"]["post"]["responses"]["400"]["content"]["application/json"]["schema"]
+    assert error_schema["$ref"] == "#/components/schemas/ErrorResponse"
+    assert "temperature increase" in document["components"]["schemas"]["SimulationRunInput"]["properties"]["tempDelta"]["description"]
+
+
 def test_scenario_validation_and_error_contract(client: TestClient):
     valid = client.post("/api/simulation/scenario", json={"tempDelta": 2, "failed": ["P-02"]})
     invalid = client.post("/api/simulation/scenario", json={"tempDelta": 7, "failed": ["P-02"]})
