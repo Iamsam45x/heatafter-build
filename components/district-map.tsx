@@ -1,0 +1,10 @@
+"use client";
+import { useMemo } from "react";
+import { CircleMarker, MapContainer, TileLayer, Tooltip, Polyline } from "react-leaflet";
+import type { InfraNode } from "@/lib/heat-model";
+import "leaflet/dist/leaflet.css";
+const colors: Record<string, string> = { Power: "#e9b949", Health: "#ef654f", Water: "#46b9aa", Transit: "#8b9aaa" };
+export function DistrictMap({ nodes, onSelect }: { nodes: InfraNode[]; onSelect: (node: InfraNode) => void }) {
+  const links = useMemo(() => nodes.flatMap((node) => node.dependencies.map((id) => { const dependency = nodes.find((item) => item.id === id); return dependency ? { from: node, to: dependency } : null; }).filter((edge): edge is { from: InfraNode; to: InfraNode } => Boolean(edge))), [nodes]);
+  return <MapContainer center={[41.892, -87.655]} zoom={13} scrollWheelZoom className="district-map"><TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"/>{links.map((edge) => <Polyline key={`${edge.from.id}-${edge.to.id}`} positions={[[edge.from.lat, edge.from.lng], [edge.to.lat, edge.to.lng]]} pathOptions={{ color: edge.from.status === "failed" || edge.to.status === "failed" ? "#db5347" : "#53706f", weight: 1.5, opacity: 0.62, dashArray: "5 5" }} />)}{nodes.map((node) => <CircleMarker key={node.id} center={[node.lat, node.lng]} radius={node.status === "failed" ? 9 : 6} pathOptions={{ color: node.status === "failed" ? "#f26b5d" : colors[node.type], fillColor: node.status === "failed" ? "#f26b5d" : colors[node.type], fillOpacity: 0.95, weight: node.status === "failed" ? 3 : 2 }} eventHandlers={{ click: () => onSelect(node) }}><Tooltip><strong>{node.name}</strong><br/>{node.type} · {node.status}</Tooltip></CircleMarker>)}</MapContainer>;
+}
