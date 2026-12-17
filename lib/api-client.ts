@@ -11,6 +11,11 @@ export type Forecast = Schemas["ForecastResponse"];
 export type SimulationResult = Schemas["SimulationResult"];
 export type SimulationResponse = Schemas["SimulationResponse"];
 export type ComparisonResponse = Schemas["ComparisonResponse"];
+export type RiskRanking = Schemas["RiskRanking"];
+
+export type RiskRankingsParams = NonNullable<
+  paths["/api/risk/rankings"]["get"]["parameters"]["query"]
+>;
 
 function unwrapData<T>(data: T | undefined, error: unknown, message: string): T {
   if (error || data === undefined) {
@@ -33,6 +38,13 @@ export async function getForecast() {
 export async function getInfrastructure() {
   const { data, error } = await client.GET("/api/infrastructure");
   return unwrapData(data, error, "Could not load infrastructure");
+}
+
+export async function getRiskRankings(params: RiskRankingsParams = {}) {
+  const { data, error } = await client.GET("/api/risk/rankings", {
+    params: { query: params },
+  });
+  return unwrapData(data, error, "Could not load risk rankings");
 }
 
 export async function getComparisons() {
