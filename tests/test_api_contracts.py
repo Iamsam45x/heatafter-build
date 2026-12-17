@@ -119,13 +119,19 @@ def test_openapi_documents_endpoint_response_schemas(client: TestClient):
         ("/api/simulation/scenario", "post"): "SimulationResponse",
     }
     for (path, method), schema_name in expected_responses.items():
-        response_schema = paths[path][method]["responses"]["200"]["content"]["application/json"]["schema"]
-        assert response_schema["$ref"] == f"#/components/schemas/{schema_name}"
+        response_content = paths[path][method]["responses"]["200"]["content"]["application/json"]
+        assert response_content["schema"]["$ref"] == f"#/components/schemas/{schema_name}"
+        assert response_content["examples"]["example"]["value"]
+
+    run_response_example = paths["/api/simulation/run"]["post"]["responses"]["200"]["content"]["application/json"]["examples"]["example"]["value"]
+    assert run_response_example["tempDelta"] == 2
+    assert run_response_example["failedNodes"] >= 2
 
     rankings_schema = paths["/api/risk/rankings"]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
     assert rankings_schema["items"]["$ref"] == "#/components/schemas/RiskRanking"
-    error_schema = paths["/api/simulation/scenario"]["post"]["responses"]["400"]["content"]["application/json"]["schema"]
-    assert error_schema["$ref"] == "#/components/schemas/ErrorResponse"
+    error_content = paths["/api/simulation/scenario"]["post"]["responses"]["400"]["content"]["application/json"]
+    assert error_content["schema"]["$ref"] == "#/components/schemas/ErrorResponse"
+    assert error_content["examples"]["invalidInput"]["value"] == {"error": "Invalid scenario inputs"}
     schemas = document["components"]["schemas"]
     assert "temperature increase" in schemas["SimulationRunInput"]["properties"]["tempDelta"]["description"]
     assert schemas["SimulationRunInput"]["examples"][0] == {"tempDelta": 2, "failed": ["P-01", "P-02"]}

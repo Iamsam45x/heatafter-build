@@ -301,23 +301,44 @@ def weather_fallback() -> dict:
             "risk": heat_level(temperature, humidity)}
 
 
-@app.get("/api/health", response_model=HealthResponse, summary="Health check", description="Returns service identity and model provenance.")
+def documented_response_example(summary: str, value: dict | list) -> dict:
+    return {"content": {"application/json": {"examples": {
+        "example": {"summary": summary, "value": value}
+    }}}}
+
+
+run_example_input = {"tempDelta": 2, "failed": ["P-01", "P-02"]}
+scenario_example_input = {"tempDelta": 2, "failed": ["P-02"]}
+API_RESPONSE_EXAMPLES = {
+    "health": {"status": "ok", "service": "HeatAfter simulation API", "model": "deterministic illustrative dependency model"},
+    "infrastructure": {"source": "Illustrative synthetic infrastructure dataset", "count": len(infrastructure), "nodes": infrastructure},
+    "district": {"name": "Central Chicago illustrative district", "center": center, "source": "Prepared illustrative geography; not verified municipal data", "assumptions": DISTRICT_ASSUMPTIONS},
+    "currentWeather": {"temperature": 31.0, "humidity": 55, "apparentTemperature": 33.0, "windSpeed": 12.5, "time": "2026-12-17T12:00", "source": "Open-Meteo live", "risk": heat_level(33.0, 55)},
+    "forecast": {"source": "Open-Meteo live", "hours": [{"time": "2026-12-17T12:00", "temperature": 31.0, "apparent": 33.0, "risk": heat_level(33.0, 55)["score"], "level": heat_level(33.0, 55)["level"]}]},
+    "rankings": simulate(2, run_example_input["failed"])["rankings"],
+    "comparisons": {"baseline": simulate(), "plusTwo": simulate(2, ["P-02"]), "plusFour": simulate(4, ["P-02", "W-03"]), "plusSix": simulate(6, ["P-01", "P-04", "W-03"])},
+    "run": {**simulate(run_example_input["tempDelta"], run_example_input["failed"]), "tempDelta": run_example_input["tempDelta"], "assumptions": ASSUMPTIONS},
+    "scenario": {**simulate(scenario_example_input["tempDelta"], scenario_example_input["failed"]), "tempDelta": scenario_example_input["tempDelta"], "assumptions": ASSUMPTIONS},
+}
+
+
+@app.get("/api/health", response_model=HealthResponse, summary="Health check", description="Returns service identity and model provenance.", responses={200: documented_response_example("Service health and model identity", API_RESPONSE_EXAMPLES["health"])})
 def health():
     return {"status": "ok", "service": "HeatAfter simulation API", "model": "deterministic illustrative dependency model"}
 
 
-@app.get("/api/infrastructure", response_model=InfrastructureResponse, summary="List infrastructure", description="Returns the synthetic infrastructure nodes used by the simulation. Coordinates and capacities are illustrative.")
+@app.get("/api/infrastructure", response_model=InfrastructureResponse, summary="List infrastructure", description="Returns the synthetic infrastructure nodes used by the simulation. Coordinates and capacities are illustrative.", responses={200: documented_response_example("Synthetic infrastructure dataset", API_RESPONSE_EXAMPLES["infrastructure"])})
 def get_infrastructure():
     return {"source": "Illustrative synthetic infrastructure dataset", "count": len(infrastructure), "nodes": infrastructure}
 
 
-@app.get("/api/district", response_model=DistrictResponse, summary="Get district metadata", description="Returns the illustrative district name, map center, and data assumptions.")
+@app.get("/api/district", response_model=DistrictResponse, summary="Get district metadata", description="Returns the illustrative district name, map center, and data assumptions.", responses={200: documented_response_example("Illustrative district metadata", API_RESPONSE_EXAMPLES["district"])})
 def get_district():
     return {"name": "Central Chicago illustrative district", "center": center,
             "source": "Prepared illustrative geography; not verified municipal data", "assumptions": DISTRICT_ASSUMPTIONS}
 
 
-@app.get("/api/weather/current", response_model=CurrentWeatherResponse, summary="Get current weather", description="Returns current weather and a derived heat-risk score. Falls back to explicitly labeled illustrative values when live weather is unavailable.")
+@app.get("/api/weather/current", response_model=CurrentWeatherResponse, summary="Get current weather", description="Returns current weather and a derived heat-risk score. Falls back to explicitly labeled illustrative values when live weather is unavailable.", responses={200: documented_response_example("Example live weather response", API_RESPONSE_EXAMPLES["currentWeather"])})
 async def current_weather():
     try:
         data = await fetch_weather()
@@ -330,7 +351,7 @@ async def current_weather():
         return weather_fallback()
 
 
-@app.get("/api/weather/forecast", response_model=ForecastResponse, summary="Get hourly heat forecast", description="Returns up to eight forecast points sampled three hours apart. Source identifies live or illustrative fallback data.")
+@app.get("/api/weather/forecast", response_model=ForecastResponse, summary="Get hourly heat forecast", description="Returns up to eight forecast points sampled three hours apart. Source identifies live or illustrative fallback data.", responses={200: documented_response_example("Example three-hour forecast point", API_RESPONSE_EXAMPLES["forecast"])})
 async def weather_forecast():
     try:
         hourly = (await fetch_weather(hourly=True))["hourly"]
@@ -350,26 +371,26 @@ async def weather_forecast():
             for i in range(8)]}
 
 
-@app.get("/api/risk/rankings", response_model=list[RiskRanking], summary="Rank infrastructure risk", description="Returns infrastructure ordered by descending risk. Repeat the failed query parameter to include multiple failed node IDs.", responses={422: {"description": "Invalid temperature delta or unknown infrastructure ID."}})
+@app.get("/api/risk/rankings", response_model=list[RiskRanking], summary="Rank infrastructure risk", description="Returns infrastructure ordered by descending risk. Repeat the failed query parameter to include multiple failed node IDs.", responses={200: documented_response_example("Risk ranking for a two-degree increase and two failed nodes", API_RESPONSE_EXAMPLES["rankings"]), 422: {"description": "Invalid temperature delta or unknown infrastructure ID."}})
 def risk_rankings(tempDelta: int = Query(default=0, ge=0, le=6, description="Illustrative temperature increase in °C, from 0 to 6.", openapi_examples={"heatWave": {"summary": "Two-degree heat increase", "value": 2}}), failed: list[str] = Query(default=[], description="Known infrastructure ID to mark failed; may be repeated.", openapi_examples={"multipleFailures": {"summary": "Mark two known nodes failed", "value": ["P-01", "P-02"]}})):
     if any(node_id not in known_ids for node_id in failed):
         raise HTTPException(status_code=422, detail="Invalid scenario inputs")
     return simulate(tempDelta, failed)["rankings"]
 
 
-@app.get("/api/simulation/results", response_model=ComparisonResponse, summary="Get comparison scenarios", description="Returns baseline and preconfigured plus-two, plus-four, and plus-six illustrative scenarios.")
+@app.get("/api/simulation/results", response_model=ComparisonResponse, summary="Get comparison scenarios", description="Returns baseline and preconfigured plus-two, plus-four, and plus-six illustrative scenarios.", responses={200: documented_response_example("Baseline and preset scenario comparisons", API_RESPONSE_EXAMPLES["comparisons"])})
 def simulation_results():
     return {"baseline": simulate(), "plusTwo": simulate(2, ["P-02"]),
             "plusFour": simulate(4, ["P-02", "W-03"]),
             "plusSix": simulate(6, ["P-01", "P-04", "W-03"])}
 
 
-@app.post("/api/simulation/run", response_model=SimulationResponse, summary="Run simulation", description="Runs a simulation. Both input fields are optional: tempDelta defaults to 0 and failed defaults to an empty list. Multiple known failed IDs are allowed.")
+@app.post("/api/simulation/run", response_model=SimulationResponse, summary="Run simulation", description="Runs a simulation. Both input fields are optional: tempDelta defaults to 0 and failed defaults to an empty list. Multiple known failed IDs are allowed.", responses={200: documented_response_example("Simulation response for the documented request example", API_RESPONSE_EXAMPLES["run"])})
 def run_simulation(inputs: SimulationRunInput = SimulationRunInput()):
     return {**simulate(inputs.tempDelta, inputs.failed), "tempDelta": inputs.tempDelta, "assumptions": ASSUMPTIONS}
 
 
-@app.post("/api/simulation/scenario", response_model=SimulationResponse, summary="Run validated scenario", description="Runs a scenario with required tempDelta (0–6) and failed (zero or one known infrastructure ID). Invalid JSON or scenario input returns HTTP 400 with an error field.", responses={400: {"model": ErrorResponse, "description": "Malformed JSON or invalid scenario input."}}, openapi_extra={"requestBody": {"required": True, "content": {"application/json": {"schema": ScenarioInput.model_json_schema(), "examples": {"singleFailure": {"summary": "Heat increase with one failed node", "value": {"tempDelta": 2, "failed": ["P-02"]}}, "heatOnly": {"summary": "Heat increase without a manual failure", "value": {"tempDelta": 4, "failed": []}}}}}}})
+@app.post("/api/simulation/scenario", response_model=SimulationResponse, summary="Run validated scenario", description="Runs a scenario with required tempDelta (0–6) and failed (zero or one known infrastructure ID). Invalid JSON or scenario input returns HTTP 400 with an error field.", responses={200: documented_response_example("Simulation response for the documented request example", API_RESPONSE_EXAMPLES["scenario"]), 400: {"model": ErrorResponse, "description": "Malformed JSON or invalid scenario input.", "content": {"application/json": {"examples": {"invalidInput": {"summary": "Invalid temperature delta", "value": {"error": "Invalid scenario inputs"}}, "malformedJson": {"summary": "Malformed request JSON", "value": {"error": "Request body must be valid JSON"}}}}}}}, openapi_extra={"requestBody": {"required": True, "content": {"application/json": {"schema": ScenarioInput.model_json_schema(), "examples": {"singleFailure": {"summary": "Heat increase with one failed node", "value": {"tempDelta": 2, "failed": ["P-02"]}}, "heatOnly": {"summary": "Heat increase without a manual failure", "value": {"tempDelta": 4, "failed": []}}}}}}})
 async def run_scenario(request: Request):
     try:
         body = await request.json()
