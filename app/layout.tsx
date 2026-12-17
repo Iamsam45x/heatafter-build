@@ -1,10 +1,11 @@
 import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
 import './globals.css'
+import 'cesium/Build/Cesium/Widgets/widgets.css'
 
 export const metadata: Metadata = {
   title: 'HeatAfter — Resilience Intelligence',
-  description: 'Heatwave resilience command center for weather intelligence, infrastructure dependencies, deterministic cascade simulation, and response prioritization.',
+  description: 'Hyderabad heat resilience intelligence with modelled neighborhood weather, city heat exposure, monitoring-station air quality, 3D terrain, and infrastructure cascade scenarios.',
   generator: 'HeatAfter',
   icons: {
     icon: [
