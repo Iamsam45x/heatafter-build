@@ -6,6 +6,7 @@ const client = createClient<paths>({ baseUrl: "" });
 type Schemas = components["schemas"];
 
 export type InfraNode = Schemas["InfrastructureNode"];
+export type LiveInfraNode = Schemas["LiveInfrastructureNode"];
 export type CurrentWeather = Schemas["CurrentWeatherResponse"];
 export type Forecast = Schemas["ForecastResponse"];
 export type SimulationResult = Schemas["SimulationResult"];
@@ -41,6 +42,11 @@ export async function getForecast(tempDelta = 0) {
 export async function getInfrastructure() {
   const { data, error } = await client.GET("/api/infrastructure");
   return unwrapData(data, error, "Could not load infrastructure");
+}
+
+export async function getLiveInfrastructure() {
+  const { data, error } = await client.GET("/api/infrastructure/live");
+  return unwrapData(data, error, "Could not load live mapped infrastructure");
 }
 
 export async function getDistrict() {

@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
+from backend.infrastructure_service import normalize_live_infrastructure
 from main import app
 
 
@@ -35,8 +36,44 @@ def test_infrastructure_and_district_contracts(client: TestClient):
 
     assert district.status_code == 200
     district_payload = district.json()
-    assert district_payload["center"] == {"lat": 41.892, "lng": -87.655}
+    assert district_payload["center"] == {"lat": 17.3850, "lng": 78.4867}
+    assert district_payload["name"] == "Central Hyderabad modeled district"
+    assert all(17.34 < node["lat"] < 17.43 and 78.43 < node["lng"] < 78.55 for node in infra_payload["nodes"])
     assert {"name", "source", "assumptions"} <= district_payload.keys()
+
+
+def test_live_infrastructure_normalizes_nodes_and_way_centers():
+    payload = normalize_live_infrastructure({"elements": [
+        {"type": "node", "id": 11, "lat": 17.38, "lon": 78.48, "tags": {"amenity": "hospital", "name": "City Hospital"}},
+        {"type": "way", "id": 22, "center": {"lat": 17.39, "lon": 78.49}, "tags": {"railway": "station", "name": "Central Station"}},
+    ]})
+
+    assert payload["count"] == 2
+    assert payload["nodes"][0] == {"id": "osm-node-11", "name": "City Hospital", "type": "Health", "lat": 17.38, "lng": 78.48}
+    assert payload["nodes"][1]["type"] == "Transit"
+    assert payload["nodes"][1]["lat"] == 17.39
+
+
+def test_live_infrastructure_uses_overpass_data(client: TestClient):
+
+    live_sites = {
+        "source": "OpenStreetMap Overpass API · live mapped features · © OpenStreetMap contributors",
+        "count": 1,
+        "nodes": [{"id": "osm-node-1", "name": "Osmania General Hospital", "type": "Health", "lat": 17.38, "lng": 78.48}],
+    }
+    with patch("main.fetch_live_infrastructure", new_callable=AsyncMock, return_value=live_sites):
+        response = client.get("/api/infrastructure/live")
+
+    assert response.status_code == 200
+    assert response.json() == live_sites
+
+
+def test_live_infrastructure_reports_provider_outage(client: TestClient):
+    with patch("main.fetch_live_infrastructure", new_callable=AsyncMock, side_effect=TimeoutError):
+        response = client.get("/api/infrastructure/live")
+
+    assert response.status_code == 503
+    assert "OpenStreetMap" in response.json()["detail"]
 
 
 def test_current_weather_contract(client: TestClient):
@@ -133,7 +170,7 @@ def test_simulation_results_are_deterministic(client: TestClient):
     assert first_result["simulationId"] != second_result["simulationId"]
     assert first_result["calculatedAt"] != second_result["calculatedAt"]
     for result in (first_result, second_result):
-        assert result["datasetVersion"] == "chicago-synthetic-v1"
+        assert result["datasetVersion"] == "hyderabad-synthetic-v1"
         assert result["assumptions"]
         assert [event["step"] for event in result["timeline"]] == list(range(1, len(result["timeline"]) + 1))
     for transient in ("simulationId", "calculatedAt"):
@@ -163,7 +200,7 @@ def test_comparison_endpoint_calculates_two_independent_scenarios(client: TestCl
     })
     assert response.status_code == 200
     payload = response.json()
-    assert payload["datasetVersion"] == "chicago-synthetic-v1"
+    assert payload["datasetVersion"] == "hyderabad-synthetic-v1"
     assert payload["scenarioA"]["simulationId"] != payload["scenarioB"]["simulationId"]
     assert payload["scenarioA"]["districtRisk"] != payload["scenarioB"]["districtRisk"]
     assert payload["scenarioA"]["timeline"] != payload["scenarioB"]["timeline"]

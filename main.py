@@ -17,7 +17,7 @@ from backend import ASSUMPTIONS, DATASET_VERSION
 from backend.district_data import DISTRICT_ASSUMPTIONS as DATASET_ASSUMPTIONS, DISTRICT_CENTER, INFRASTRUCTURE, KNOWN_IDS
 from backend.district_service import get_district as district_data
 from backend.heat_risk_engine import calculate_heat_risk
-from backend.infrastructure_service import list_infrastructure
+from backend.infrastructure_service import fetch_live_infrastructure, list_infrastructure
 from backend.scenario_comparison import compare_scenarios
 from backend.simulation import calculated_result
 from backend.weather_service import forecast_fallback, normalize_current, normalize_forecast
@@ -27,7 +27,7 @@ app = FastAPI(
     version="1.0.0",
     description=(
         "Illustrative heat-risk and infrastructure dependency simulations for a "
-        "synthetic Chicago district. Infrastructure and population values are "
+        "illustrative Hyderabad district. Infrastructure and population values are "
         "scenario inputs, not operational predictions. See response schemas and "
         "endpoint descriptions for field meanings and validation behavior."
     ),
@@ -72,6 +72,20 @@ class InfrastructureResponse(BaseModel):
     count: int
     datasetVersion: str
     nodes: list[InfrastructureNode]
+
+
+class LiveInfrastructureNode(BaseModel):
+    id: str
+    name: str
+    type: InfraType
+    lat: float
+    lng: float
+
+
+class LiveInfrastructureResponse(BaseModel):
+    source: str
+    count: int
+    nodes: list[LiveInfrastructureNode]
 
 
 class DistrictCenter(BaseModel):
@@ -287,7 +301,7 @@ scenario_example_input = {"tempDelta": 2, "failed": ["P-02"]}
 API_RESPONSE_EXAMPLES = {
     "health": {"status": "ok", "service": "HeatAfter simulation API", "model": "deterministic illustrative dependency model"},
     "infrastructure": {"source": "Illustrative synthetic infrastructure dataset", "count": len(infrastructure), "nodes": infrastructure},
-    "district": {"name": "Central Chicago illustrative district", "center": center, "source": "Prepared illustrative geography; not verified municipal data", "assumptions": DISTRICT_ASSUMPTIONS},
+    "district": {"name": "Central Hyderabad modeled district", "center": center, "source": "Hyderabad city-center reference; illustrative district extent, not an official boundary", "assumptions": DISTRICT_ASSUMPTIONS},
     "currentWeather": {"temperature": 31.0, "humidity": 55, "apparentTemperature": 33.0, "windSpeed": 12.5, "time": "2026-12-17T12:00", "source": "Open-Meteo live", "risk": heat_level(33.0, 55)},
     "forecast": {"source": "Open-Meteo live", "hours": [{"time": "2026-12-17T12:00", "temperature": 31.0, "apparent": 33.0, "risk": heat_level(33.0, 55)["score"], "level": heat_level(33.0, 55)["level"]}]},
     "rankings": simulate(2, run_example_input["failed"])["rankings"],
@@ -305,12 +319,20 @@ def health():
     return {"status": "ok", "service": "HeatAfter simulation API", "model": "deterministic illustrative dependency model"}
 
 
-@app.get("/api/infrastructure", response_model=InfrastructureResponse, summary="List infrastructure", description="Returns the synthetic infrastructure nodes used by the simulation. Coordinates and capacities are illustrative.", responses={200: documented_response_example("Synthetic infrastructure dataset", API_RESPONSE_EXAMPLES["infrastructure"])})
+@app.get("/api/infrastructure", response_model=InfrastructureResponse, summary="List infrastructure", description="Returns illustrative infrastructure model nodes centered on Hyderabad. Their locations and capacities are not verified municipal data.", responses={200: documented_response_example("Synthetic infrastructure dataset", API_RESPONSE_EXAMPLES["infrastructure"])})
 def get_infrastructure():
     return {**list_infrastructure(infrastructure), "datasetVersion": DATASET_VERSION}
 
 
-@app.get("/api/district", response_model=DistrictResponse, summary="Get district metadata", description="Returns the illustrative district name, map center, and data assumptions.", responses={200: documented_response_example("Illustrative district metadata", API_RESPONSE_EXAMPLES["district"])})
+@app.get("/api/infrastructure/live", response_model=LiveInfrastructureResponse, summary="List live mapped infrastructure", description="Returns mapped power, healthcare, water, and transit facilities from OpenStreetMap via Overpass. Feature coverage depends on community mapping; this is not an authoritative municipal inventory.")
+async def get_live_infrastructure():
+    try:
+        return await fetch_live_infrastructure(center)
+    except Exception as error:
+        raise HTTPException(status_code=503, detail="Live OpenStreetMap infrastructure data is temporarily unavailable") from error
+
+
+@app.get("/api/district", response_model=DistrictResponse, summary="Get district metadata", description="Returns the Hyderabad map center, district label, and model data assumptions.", responses={200: documented_response_example("Illustrative district metadata", API_RESPONSE_EXAMPLES["district"])})
 def get_district():
     return {**district_data(), "datasetVersion": DATASET_VERSION}
 

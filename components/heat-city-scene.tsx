@@ -97,7 +97,7 @@ function CityScene({ nodes, tempDelta, onSelect }: { nodes: InfraNode[]; tempDel
         <ContactShadows position={[0, -0.025, 0]} opacity={0.3} scale={15} blur={2.4} far={5} />
         <OrbitControls enablePan={false} minDistance={7} maxDistance={18} minPolarAngle={0.35} maxPolarAngle={1.4} autoRotate autoRotateSpeed={0.32} />
       </Canvas></CanvasErrorBoundary>
-      <div className="city-scene-overlay" aria-hidden="true"><span><i className="city-scene-live" /> LIVE CITY MODEL</span><b>HEAT LOAD <strong>+{tempDelta}°C</strong></b></div>
+      <div className="city-scene-overlay" aria-hidden="true"><span><i className="city-scene-live" /> HYDERABAD MODEL</span><b>HEAT LOAD <strong>+{tempDelta}°C</strong></b></div>
       <div className="city-scene-footer"><span>{nodes.length} modeled assets</span><span>{failedCount} impacted</span><span>Drag to explore</span></div>
     </div>
   );

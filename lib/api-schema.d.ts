@@ -33,9 +33,29 @@ export interface paths {
         };
         /**
          * List infrastructure
-         * @description Returns the synthetic infrastructure nodes used by the simulation. Coordinates and capacities are illustrative.
+         * @description Returns illustrative infrastructure model nodes centered on Hyderabad. Their locations and capacities are not verified municipal data.
          */
         get: operations["get_infrastructure_api_infrastructure_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/infrastructure/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List live mapped infrastructure
+         * @description Returns mapped power, healthcare, water, and transit facilities from OpenStreetMap via Overpass. Feature coverage depends on community mapping; this is not an authoritative municipal inventory.
+         */
+        get: operations["get_live_infrastructure_api_infrastructure_live_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -53,7 +73,7 @@ export interface paths {
         };
         /**
          * Get district metadata
-         * @description Returns the illustrative district name, map center, and data assumptions.
+         * @description Returns the Hyderabad map center, district label, and model data assumptions.
          */
         get: operations["get_district_api_district_get"];
         put?: never;
@@ -372,6 +392,31 @@ export interface components {
             /** Nodes */
             nodes: components["schemas"]["InfrastructureNode"][];
         };
+        /** LiveInfrastructureNode */
+        LiveInfrastructureNode: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "Power" | "Health" | "Water" | "Transit";
+            /** Lat */
+            lat: number;
+            /** Lng */
+            lng: number;
+        };
+        /** LiveInfrastructureResponse */
+        LiveInfrastructureResponse: {
+            /** Source */
+            source: string;
+            /** Count */
+            count: number;
+            /** Nodes */
+            nodes: components["schemas"]["LiveInfrastructureNode"][];
+        };
         /** RiskRanking */
         RiskRanking: {
             /**
@@ -440,7 +485,7 @@ export interface components {
             failed?: string[];
             /**
              * Datasetversion
-             * @default chicago-synthetic-v1
+             * @default hyderabad-synthetic-v1
              */
             datasetVersion: string;
         };
@@ -465,6 +510,11 @@ export interface components {
             rankings: components["schemas"]["RiskRanking"][];
             /** Timeline */
             timeline: components["schemas"]["TimelineEvent"][];
+            heatRisk: components["schemas"]["HeatRiskResponse"];
+            /** Baselinetemperature */
+            baselineTemperature: number;
+            /** Humidity */
+            humidity: number;
             /** Simulationid */
             simulationId: string;
             /** Calculatedat */
@@ -499,6 +549,11 @@ export interface components {
             rankings: components["schemas"]["RiskRanking"][];
             /** Timeline */
             timeline: components["schemas"]["TimelineEvent"][];
+            heatRisk: components["schemas"]["HeatRiskResponse"];
+            /** Baselinetemperature */
+            baselineTemperature: number;
+            /** Humidity */
+            humidity: number;
             /** Simulationid */
             simulationId: string;
             /** Calculatedat */
@@ -537,7 +592,7 @@ export interface components {
             /**
              * Datasetversion
              * @description Version of the synthetic district dataset used.
-             * @default chicago-synthetic-v1
+             * @default hyderabad-synthetic-v1
              */
             datasetVersion: string;
         };
@@ -610,6 +665,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InfrastructureResponse"];
+                };
+            };
+        };
+    };
+    get_live_infrastructure_api_infrastructure_live_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LiveInfrastructureResponse"];
                 };
             };
         };
@@ -827,7 +902,7 @@ export interface operations {
                     /**
                      * Datasetversion
                      * @description Version of the synthetic district dataset used.
-                     * @default chicago-synthetic-v1
+                     * @default hyderabad-synthetic-v1
                      */
                     datasetVersion?: string;
                 };

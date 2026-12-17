@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import math
+
 from . import DATASET_VERSION
 from .infrastructure_service import validate_dataset
 
-DISTRICT_CENTER = {"lat": 41.892, "lng": -87.655}
+DISTRICT_CENTER = {"lat": 17.3850, "lng": 78.4867}
 
-# Synthetic planning inputs retained from the audited MVP; not verified municipal assets.
+# Synthetic planning inputs for a Hyderabad-centered demo; not verified municipal assets.
 _SEEDS = [
     ("North Grid Substation", "Power", 41.916, -87.676, 86, .35, []),
     ("West Loop Substation", "Power", 41.883, -87.653, 92, .30, []),
@@ -45,6 +47,8 @@ _POPULATION_FACTOR = {"Health": 190, "Water": 680, "Transit": 340, "Power": 110}
 _RECOVERY_HOURS = {"Power": 8, "Health": 12, "Water": 18, "Transit": 5}
 INFRASTRUCTURE = []
 for name, kind, lat, lng, capacity, threshold, dependencies in _SEEDS:
+    lat = DISTRICT_CENTER["lat"] + (lat - 41.892) * 0.75
+    lng = DISTRICT_CENTER["lng"] + (lng + 87.655) * math.cos(math.radians(41.892)) / math.cos(math.radians(DISTRICT_CENTER["lat"]))
     _COUNTS[kind] += 1
     INFRASTRUCTURE.append({
         "id": f"{_PREFIX[kind]}-{_COUNTS[kind]:02d}", "name": name, "type": kind,
@@ -55,6 +59,7 @@ for name, kind, lat, lng, capacity, threshold, dependencies in _SEEDS:
 validate_dataset(INFRASTRUCTURE)
 KNOWN_IDS = {node["id"] for node in INFRASTRUCTURE}
 DISTRICT_ASSUMPTIONS = (
+    f"The OpenStreetMap basemap and Open-Meteo weather/forecast are live public API data. "
     f"All infrastructure status, capacity, population served, dependencies and recovery estimates "
     f"are synthetic scenario inputs ({DATASET_VERSION}); population served values can overlap and "
     "must not be interpreted as a deduplicated resident count."
