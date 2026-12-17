@@ -8,9 +8,10 @@ from typing import Literal
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field, field_validator
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 app = FastAPI(title="HeatAfter Simulation API", version="1.0.0")
 app.add_middleware(
@@ -131,6 +132,18 @@ class ScenarioInput(BaseModel):
         return value
 
 
+class SimulationRunInput(BaseModel):
+    tempDelta: int = Field(default=0, ge=0, le=6)
+    failed: list[str] = Field(default_factory=list)
+
+    @field_validator("failed")
+    @classmethod
+    def validate_failed_ids(cls, value: list[str]) -> list[str]:
+        if any(node_id not in known_ids for node_id in value):
+            raise ValueError("Unknown infrastructure id")
+        return value
+
+
 async def fetch_weather(hourly: bool = False) -> dict:
     params = {"latitude": center["lat"], "longitude": center["lng"],
               "timezone": "auto"}
@@ -206,7 +219,7 @@ async def weather_forecast():
 
 @app.get("/api/risk/rankings")
 def risk_rankings(tempDelta: int = Query(default=0, ge=0, le=6), failed: list[str] = Query(default=[])):
-    if len(failed) > 1 or any(node_id not in known_ids for node_id in failed):
+    if any(node_id not in known_ids for node_id in failed):
         raise HTTPException(status_code=422, detail="Invalid scenario inputs")
     return simulate(tempDelta, failed)["rankings"]
 
@@ -219,6 +232,20 @@ def simulation_results():
 
 
 @app.post("/api/simulation/run")
+def run_simulation(inputs: SimulationRunInput = SimulationRunInput()):
+    return {**simulate(inputs.tempDelta, inputs.failed), "tempDelta": inputs.tempDelta, "assumptions": ASSUMPTIONS}
+
+
 @app.post("/api/simulation/scenario")
-def run_simulation(inputs: ScenarioInput):
+async def run_scenario(request: Request):
+    try:
+        body = await request.json()
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return JSONResponse({"error": "Request body must be valid JSON"}, status_code=400)
+    if not isinstance(body, dict):
+        return JSONResponse({"error": "Invalid scenario inputs"}, status_code=400)
+    try:
+        inputs = ScenarioInput.model_validate(body)
+    except ValidationError:
+        return JSONResponse({"error": "Invalid scenario inputs"}, status_code=400)
     return {**simulate(inputs.tempDelta, inputs.failed), "tempDelta": inputs.tempDelta, "assumptions": ASSUMPTIONS}

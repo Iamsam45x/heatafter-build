@@ -1,0 +1,122 @@
+from unittest.mock import AsyncMock, patch
+
+import pytest
+from fastapi.testclient import TestClient
+
+from main import app
+
+
+@pytest.fixture
+def client():
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+def test_health_contract(client: TestClient):
+    response = client.get("/api/health")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "status": "ok",
+        "service": "HeatAfter simulation API",
+        "model": "deterministic illustrative dependency model",
+    }
+
+
+def test_infrastructure_and_district_contracts(client: TestClient):
+    infrastructure = client.get("/api/infrastructure")
+    district = client.get("/api/district")
+
+    assert infrastructure.status_code == 200
+    infra_payload = infrastructure.json()
+    assert infra_payload["count"] == 30
+    assert len(infra_payload["nodes"]) == infra_payload["count"]
+    assert {"id", "name", "type", "lat", "lng", "capacity", "threshold", "dependencies", "population", "recoveryHours", "status"} <= infra_payload["nodes"][0].keys()
+
+    assert district.status_code == 200
+    district_payload = district.json()
+    assert district_payload["center"] == {"lat": 41.892, "lng": -87.655}
+    assert {"name", "source", "assumptions"} <= district_payload.keys()
+
+
+def test_current_weather_contract(client: TestClient):
+    live_weather = {
+        "current": {
+            "temperature_2m": 31.0,
+            "relative_humidity_2m": 55,
+            "apparent_temperature": 33.0,
+            "wind_speed_10m": 12.5,
+            "time": "2026-12-17T12:00",
+        }
+    }
+    with patch("main.fetch_weather", new_callable=AsyncMock, return_value=live_weather):
+        response = client.get("/api/weather/current")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert {"temperature", "humidity", "apparentTemperature", "windSpeed", "time", "source", "risk"} <= payload.keys()
+    assert payload["source"] == "Open-Meteo live"
+    assert payload["temperature"] == 31.0
+    assert {"apparent", "score", "level"} <= payload["risk"].keys()
+
+
+def test_forecast_contract(client: TestClient):
+    hours = {
+        "time": [f"2026-12-17T{hour:02}:00" for hour in range(24)],
+        "temperature_2m": [30.0 + hour / 10 for hour in range(24)],
+        "relative_humidity_2m": [50] * 24,
+        "apparent_temperature": [32.0 + hour / 10 for hour in range(24)],
+    }
+    with patch("main.fetch_weather", new_callable=AsyncMock, return_value={"hourly": hours}):
+        response = client.get("/api/weather/forecast")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["source"] == "Open-Meteo live"
+    assert len(payload["hours"]) == 8
+    assert {"time", "temperature", "apparent", "risk", "level"} <= payload["hours"][0].keys()
+
+
+def test_rankings_and_comparison_contracts(client: TestClient):
+    rankings = client.get("/api/risk/rankings?tempDelta=2&failed=P-01&failed=P-02")
+    comparisons = client.get("/api/simulation/results")
+
+    assert rankings.status_code == 200
+    assert len(rankings.json()) == 30
+    assert {"risk", "priority", "status"} <= rankings.json()[0].keys()
+    assert comparisons.status_code == 200
+    assert set(comparisons.json()) == {"baseline", "plusTwo", "plusFour", "plusSix"}
+    assert {"nodes", "failedNodes", "affectedPopulation", "criticalInfrastructure", "districtRisk", "riskLevel", "rankings", "timeline"} <= comparisons.json()["baseline"].keys()
+
+
+def test_run_defaults_and_accepts_multiple_failures(client: TestClient):
+    default_response = client.post("/api/simulation/run", json={})
+    scenario_response = client.post(
+        "/api/simulation/run",
+        json={"tempDelta": 2, "failed": ["P-01", "P-02"]},
+    )
+
+    assert default_response.status_code == 200
+    assert default_response.json()["tempDelta"] == 0
+    assert default_response.json()["failedNodes"] == 0
+    assert scenario_response.status_code == 200
+    assert scenario_response.json()["tempDelta"] == 2
+    assert scenario_response.json()["failedNodes"] >= 2
+
+
+def test_scenario_validation_and_error_contract(client: TestClient):
+    valid = client.post("/api/simulation/scenario", json={"tempDelta": 2, "failed": ["P-02"]})
+    invalid = client.post("/api/simulation/scenario", json={"tempDelta": 7, "failed": ["P-02"]})
+    malformed = client.post(
+        "/api/simulation/scenario",
+        content=b"{",
+        headers={"Content-Type": "application/json"},
+    )
+
+    assert valid.status_code == 200
+    assert valid.json()["tempDelta"] == 2
+    assert "assumptions" in valid.json()
+    assert invalid.status_code == 400
+    assert invalid.json() == {"error": "Invalid scenario inputs"}
+    assert malformed.status_code == 400
+    assert malformed.json() == {"error": "Request body must be valid JSON"}
