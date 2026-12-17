@@ -129,7 +129,58 @@ def test_simulation_results_are_deterministic(client: TestClient):
     second = client.post("/api/simulation/run", json=payload)
 
     assert first.status_code == second.status_code == 200
-    assert first.json() == second.json()
+    first_result, second_result = first.json(), second.json()
+    assert first_result["simulationId"] != second_result["simulationId"]
+    assert first_result["calculatedAt"] != second_result["calculatedAt"]
+    for result in (first_result, second_result):
+        assert result["datasetVersion"] == "chicago-synthetic-v1"
+        assert result["assumptions"]
+        assert [event["step"] for event in result["timeline"]] == list(range(1, len(result["timeline"]) + 1))
+    for transient in ("simulationId", "calculatedAt"):
+        first_result.pop(transient)
+        second_result.pop(transient)
+    assert first_result == second_result
+
+
+def test_simulation_rejects_duplicate_triggers_and_unknown_dataset_versions(client: TestClient):
+    duplicate = client.post("/api/simulation/run", json={"tempDelta": 2, "failed": ["P-02", "P-02"]})
+    unknown_version = client.post("/api/simulation/run", json={"tempDelta": 2, "failed": [], "datasetVersion": "future-v99"})
+    assert duplicate.status_code == 422
+    assert unknown_version.status_code == 422
+
+
+def test_heat_only_scenario_can_surface_capacity_failures(client: TestClient):
+    response = client.post("/api/simulation/run", json={"tempDelta": 6, "failed": []})
+    assert response.status_code == 200
+    assert response.json()["failedNodes"] > 0
+    assert all(event["reason"] != "Manual scenario trigger" for event in response.json()["timeline"])
+
+
+def test_comparison_endpoint_calculates_two_independent_scenarios(client: TestClient):
+    response = client.post("/api/simulation/compare", json={
+        "scenarioA": {"tempDelta": 0, "failed": []},
+        "scenarioB": {"tempDelta": 6, "failed": ["P-02"]},
+    })
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["datasetVersion"] == "chicago-synthetic-v1"
+    assert payload["scenarioA"]["simulationId"] != payload["scenarioB"]["simulationId"]
+    assert payload["scenarioA"]["districtRisk"] != payload["scenarioB"]["districtRisk"]
+    assert payload["scenarioA"]["timeline"] != payload["scenarioB"]["timeline"]
+
+
+def test_forecast_risk_responds_to_scenario_uplift(client: TestClient):
+    hours = {
+        "time": [f"2026-12-17T{hour:02}:00" for hour in range(24)],
+        "temperature_2m": [30.0] * 24,
+        "relative_humidity_2m": [60] * 24,
+        "apparent_temperature": [32.0] * 24,
+    }
+    with patch("main.fetch_weather", new_callable=AsyncMock, return_value={"hourly": hours}):
+        baseline = client.get("/api/weather/forecast?tempDelta=0").json()
+        uplift = client.get("/api/weather/forecast?tempDelta=4").json()
+    assert uplift["hours"][0]["apparent"] == baseline["hours"][0]["apparent"] + 4
+    assert uplift["hours"][0]["risk"] > baseline["hours"][0]["risk"]
 
 
 def test_openapi_documents_endpoint_response_schemas(client: TestClient):
@@ -145,6 +196,7 @@ def test_openapi_documents_endpoint_response_schemas(client: TestClient):
         ("/api/simulation/results", "get"): "ComparisonResponse",
         ("/api/simulation/run", "post"): "SimulationResponse",
         ("/api/simulation/scenario", "post"): "SimulationResponse",
+        ("/api/simulation/compare", "post"): "ScenarioComparisonResponse",
     }
     for (path, method), schema_name in expected_responses.items():
         response_content = paths[path][method]["responses"]["200"]["content"]["application/json"]

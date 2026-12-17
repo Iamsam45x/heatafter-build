@@ -155,9 +155,29 @@ export interface paths {
         put?: never;
         /**
          * Run simulation
-         * @description Runs a simulation. Both input fields are optional: tempDelta defaults to 0 and failed defaults to an empty list. Multiple known failed IDs are allowed.
+         * @description Runs a deterministic scenario against an explicit dataset version. Inputs default to the baseline scenario when omitted.
          */
         post: operations["run_simulation_api_simulation_run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/simulation/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compare two scenarios
+         * @description Calculates two independently requested scenarios against the same dataset version.
+         */
+        post: operations["compare_simulation_scenarios_api_simulation_compare_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -195,6 +215,11 @@ export interface components {
             plusFour: components["schemas"]["SimulationResult"];
             plusSix: components["schemas"]["SimulationResult"];
         };
+        /** ComparisonRunInput */
+        ComparisonRunInput: {
+            scenarioA: components["schemas"]["ScenarioDefinition"];
+            scenarioB: components["schemas"]["ScenarioDefinition"];
+        };
         /** CurrentWeatherResponse */
         CurrentWeatherResponse: {
             /** Temperature */
@@ -230,6 +255,8 @@ export interface components {
             source: string;
             /** Assumptions */
             assumptions: string;
+            /** Datasetversion */
+            datasetVersion: string;
         };
         /** ErrorResponse */
         ErrorResponse: {
@@ -340,6 +367,8 @@ export interface components {
             source: string;
             /** Count */
             count: number;
+            /** Datasetversion */
+            datasetVersion: string;
             /** Nodes */
             nodes: components["schemas"]["InfrastructureNode"][];
         };
@@ -396,6 +425,25 @@ export interface components {
              */
             priority: "Immediate" | "High" | "Monitor" | "Routine";
         };
+        /** ScenarioComparisonResponse */
+        ScenarioComparisonResponse: {
+            /** Datasetversion */
+            datasetVersion: string;
+            scenarioA: components["schemas"]["SimulationResponse"];
+            scenarioB: components["schemas"]["SimulationResponse"];
+        };
+        /** ScenarioDefinition */
+        ScenarioDefinition: {
+            /** Tempdelta */
+            tempDelta: number;
+            /** Failed */
+            failed?: string[];
+            /**
+             * Datasetversion
+             * @default chicago-synthetic-v1
+             */
+            datasetVersion: string;
+        };
         /** SimulationResponse */
         SimulationResponse: {
             /** Nodes */
@@ -417,10 +465,18 @@ export interface components {
             rankings: components["schemas"]["RiskRanking"][];
             /** Timeline */
             timeline: components["schemas"]["TimelineEvent"][];
-            /** Tempdelta */
-            tempDelta: number;
+            /** Simulationid */
+            simulationId: string;
+            /** Calculatedat */
+            calculatedAt: string;
+            /** Datasetversion */
+            datasetVersion: string;
             /** Assumptions */
             assumptions: string;
+            /** Tempdelta */
+            tempDelta: number;
+            /** Failed */
+            failed: string[];
         };
         /** SimulationResult */
         SimulationResult: {
@@ -443,6 +499,14 @@ export interface components {
             rankings: components["schemas"]["RiskRanking"][];
             /** Timeline */
             timeline: components["schemas"]["TimelineEvent"][];
+            /** Simulationid */
+            simulationId: string;
+            /** Calculatedat */
+            calculatedAt: string;
+            /** Datasetversion */
+            datasetVersion: string;
+            /** Assumptions */
+            assumptions: string;
         };
         /**
          * SimulationRunInput
@@ -470,6 +534,12 @@ export interface components {
              * @description Known infrastructure IDs to mark failed; defaults to an empty list.
              */
             failed?: string[];
+            /**
+             * Datasetversion
+             * @description Version of the synthetic district dataset used.
+             * @default chicago-synthetic-v1
+             */
+            datasetVersion: string;
         };
         /** TimelineEvent */
         TimelineEvent: {
@@ -586,7 +656,10 @@ export interface operations {
     };
     weather_forecast_api_weather_forecast_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Scenario heat uplift in °C. */
+                tempDelta?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -600,6 +673,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ForecastResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -689,6 +771,39 @@ export interface operations {
             };
         };
     };
+    compare_simulation_scenarios_api_simulation_compare_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ComparisonRunInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScenarioComparisonResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     run_scenario_api_simulation_scenario_post: {
         parameters: {
             query?: never;
@@ -706,9 +821,15 @@ export interface operations {
                     tempDelta: number;
                     /**
                      * Failed
-                     * @description Zero or one known infrastructure ID to mark failed.
+                     * @description Known infrastructure IDs to mark failed.
                      */
                     failed: string[];
+                    /**
+                     * Datasetversion
+                     * @description Version of the synthetic district dataset used.
+                     * @default chicago-synthetic-v1
+                     */
+                    datasetVersion?: string;
                 };
             };
         };

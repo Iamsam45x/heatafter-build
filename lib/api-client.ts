@@ -12,6 +12,9 @@ export type SimulationResult = Schemas["SimulationResult"];
 export type SimulationResponse = Schemas["SimulationResponse"];
 export type ComparisonResponse = Schemas["ComparisonResponse"];
 export type RiskRanking = Schemas["RiskRanking"];
+export type District = Schemas["DistrictResponse"];
+export type ScenarioComparisonInput = Schemas["ComparisonRunInput"];
+export type ScenarioComparison = Schemas["ScenarioComparisonResponse"];
 
 export type RiskRankingsParams = NonNullable<
   paths["/api/risk/rankings"]["get"]["parameters"]["query"]
@@ -30,14 +33,24 @@ export async function getCurrentWeather() {
   return unwrapData(data, error, "Could not load current weather");
 }
 
-export async function getForecast() {
-  const { data, error } = await client.GET("/api/weather/forecast");
+export async function getForecast(tempDelta = 0) {
+  const { data, error } = await client.GET("/api/weather/forecast", { params: { query: { tempDelta } } });
   return unwrapData(data, error, "Could not load the heat forecast");
 }
 
 export async function getInfrastructure() {
   const { data, error } = await client.GET("/api/infrastructure");
   return unwrapData(data, error, "Could not load infrastructure");
+}
+
+export async function getDistrict() {
+  const { data, error } = await client.GET("/api/district");
+  return unwrapData(data, error, "Could not load district metadata");
+}
+
+export async function compareScenarios(input: ScenarioComparisonInput) {
+  const { data, error } = await client.POST("/api/simulation/compare", { body: input });
+  return unwrapData(data, error, "Could not compare these scenarios");
 }
 
 export async function getRiskRankings(params: RiskRankingsParams = {}) {
