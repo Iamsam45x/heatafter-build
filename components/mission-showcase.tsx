@@ -1,8 +1,14 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import { Activity, ArrowRight, Check, Clock3, Crosshair, Droplets, Flame, HeartPulse, PlugZap, Radio, ShieldCheck, Sparkles, Waypoints } from "lucide-react";
 import type { InfraNode } from "@/lib/api-client";
+
+const HeatCityScene = dynamic(() => import("@/components/heat-city-scene").then((module) => module.HeatCityScene), {
+  ssr: false,
+  loading: () => <div className="heat-city-scene city-scene-loading" role="status">Building the city model…</div>,
+});
 
 type MissionId = "blackout" | "water" | "hospital";
 type CascadeEvent = { step: number; nodeId: string; name: string; reason: string };
@@ -96,6 +102,8 @@ export function MissionShowcase({
         </div>
         <div className="mission-demo-tag"><Sparkles size={14} /> SAMPLE SCENARIO</div>
       </div>
+
+      <HeatCityScene nodes={nodes} tempDelta={tempDelta} onSelect={() => onJump("map")} />
 
       <div className="mission-layout">
         <div className="mission-left">
