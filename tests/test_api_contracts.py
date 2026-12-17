@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.infrastructure_service import normalize_live_infrastructure
+from backend.infrastructure_service import TGRAC_SOURCE, normalize_official_layer
 from main import app
 
 
@@ -42,24 +42,24 @@ def test_infrastructure_and_district_contracts(client: TestClient):
     assert {"name", "source", "assumptions"} <= district_payload.keys()
 
 
-def test_live_infrastructure_normalizes_nodes_and_way_centers():
-    payload = normalize_live_infrastructure({"elements": [
-        {"type": "node", "id": 11, "lat": 17.38, "lon": 78.48, "tags": {"amenity": "hospital", "name": "City Hospital"}},
-        {"type": "way", "id": 22, "center": {"lat": 17.39, "lon": 78.49}, "tags": {"railway": "station", "name": "Central Station"}},
-    ]})
+def test_official_gis_layer_normalizes_facilities():
+    nodes = normalize_official_layer({"features": [
+        {"geometry": {"x": 78.48, "y": 17.38}, "attributes": {"OBJECTID": 11, "FACILITY_NAME": "City Hospital"}},
+        {"geometry": {"x": 78.49, "y": 17.39}, "attributes": {"OBJECTID": 22}},
+        {"geometry": {}, "attributes": {"OBJECTID": 33}},
+    ]}, 2, "Health Facilities", "Health")
 
-    assert payload["count"] == 2
-    assert payload["nodes"][0] == {"id": "osm-node-11", "name": "City Hospital", "type": "Health", "lat": 17.38, "lng": 78.48}
-    assert payload["nodes"][1]["type"] == "Transit"
-    assert payload["nodes"][1]["lat"] == 17.39
+    assert nodes == [
+        {"id": "tgrac-2-11", "name": "City Hospital", "type": "Health", "lat": 17.38, "lng": 78.48},
+        {"id": "tgrac-2-22", "name": "Health Facilities", "type": "Health", "lat": 17.39, "lng": 78.49},
+    ]
 
 
-def test_live_infrastructure_uses_overpass_data(client: TestClient):
-
+def test_live_infrastructure_uses_official_telangana_data(client: TestClient):
     live_sites = {
-        "source": "OpenStreetMap Overpass API · live mapped features · © OpenStreetMap contributors",
+        "source": TGRAC_SOURCE,
         "count": 1,
-        "nodes": [{"id": "osm-node-1", "name": "Osmania General Hospital", "type": "Health", "lat": 17.38, "lng": 78.48}],
+        "nodes": [{"id": "tgrac-2-1", "name": "Osmania General Hospital", "type": "Health", "lat": 17.38, "lng": 78.48}],
     }
     with patch("main.fetch_live_infrastructure", new_callable=AsyncMock, return_value=live_sites):
         response = client.get("/api/infrastructure/live")
@@ -68,12 +68,12 @@ def test_live_infrastructure_uses_overpass_data(client: TestClient):
     assert response.json() == live_sites
 
 
-def test_live_infrastructure_reports_provider_outage(client: TestClient):
+def test_live_infrastructure_reports_official_provider_outage(client: TestClient):
     with patch("main.fetch_live_infrastructure", new_callable=AsyncMock, side_effect=TimeoutError):
         response = client.get("/api/infrastructure/live")
 
     assert response.status_code == 503
-    assert "OpenStreetMap" in response.json()["detail"]
+    assert "OpenStreetMap" not in response.json()["detail"]
 
 
 def test_current_weather_contract(client: TestClient):

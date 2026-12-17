@@ -6,6 +6,27 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 
+TGRAC_MAPSERVER = (
+    "https://tgrac.telangana.gov.in/arcgis/rest/services/"
+    "TCUR_Folder/TCUR_Telangana_Core_Urban_Region_V2/MapServer"
+)
+TGRAC_SOURCE = (
+    "Government of Telangana · TGRAC TCUR GIS · official mapped facilities "
+    "(coverage varies by layer)"
+)
+
+# Public point-feature layers in the state geospatial service. Avoid lines and
+# polygons here: the dashboard's live overlay intentionally renders point assets.
+OFFICIAL_LAYERS = (
+    (2, "Health Facilities", "Health"),
+    (7, "STP Locations", "Water"),
+    (11, "Electric Transmission Towers", "Power"),
+    (13, "Electric Sub Stations", "Power"),
+    (33, "Water Pumphouses", "Water"),
+    (34, "Water Reservoirs", "Water"),
+)
+
+
 def validate_dataset(nodes: list[dict]) -> None:
     ids = [node["id"] for node in nodes]
     if len(ids) != len(set(ids)):
@@ -21,60 +42,73 @@ def list_infrastructure(nodes: list[dict]) -> dict:
     return {"source": "Illustrative synthetic infrastructure dataset", "count": len(nodes), "nodes": nodes}
 
 
-def normalize_live_infrastructure(raw: dict) -> dict:
-    kinds = (
-        ("Power", "power", {"substation", "plant", "transformer", "generator"}),
-        ("Health", "amenity", {"hospital", "clinic"}),
-        ("Water", "man_made", {"water_works", "pumping_station", "reservoir"}),
-        ("Transit", "railway", {"station", "halt"}),
-    )
+def _facility_name(attributes: dict, fallback: str) -> str:
+    for key, value in attributes.items():
+        normalized = key.casefold().replace("_", "")
+        if normalized in {"name", "facilityname", "assetname", "infrastructure"} and value:
+            return str(value).strip()
+    return fallback
+
+
+def normalize_official_layer(raw: dict, layer_id: int, layer_name: str, category: str) -> list[dict]:
     nodes = []
-    for element in raw.get("elements", []):
-        tags = element.get("tags") or {}
-        category = next((kind for kind, key, values in kinds if tags.get(key) in values), None)
-        if category is None and tags.get("public_transport") == "station":
-            category = "Transit"
-        if category is None:
+    for feature in raw.get("features", []):
+        geometry = feature.get("geometry") or {}
+        attributes = feature.get("attributes") or {}
+        latitude, longitude = geometry.get("y"), geometry.get("x")
+        if latitude is None or longitude is None:
             continue
-        point = element if "lat" in element and "lon" in element else element.get("center", {})
-        if "lat" not in point or "lon" not in point:
-            continue
-        element_type = element.get("type", "node")
-        element_id = element.get("id")
+        object_id = attributes.get("OBJECTID", attributes.get("objectid", attributes.get("FID")))
+        if object_id is None:
+            object_id = f"{float(latitude):.6f}-{float(longitude):.6f}"
         nodes.append({
-            "id": f"osm-{element_type}-{element_id}",
-            "name": tags.get("name") or tags.get("name:en") or f"Unnamed {category.lower()} facility",
+            "id": f"tgrac-{layer_id}-{object_id}",
+            "name": _facility_name(attributes, layer_name),
             "type": category,
-            "lat": float(point["lat"]),
-            "lng": float(point["lon"]),
+            "lat": float(latitude),
+            "lng": float(longitude),
         })
-    unique_nodes = list({node["id"]: node for node in nodes}.values())
-    return {
-        "source": "OpenStreetMap Overpass API · live mapped features · © OpenStreetMap contributors",
-        "count": len(unique_nodes),
-        "nodes": unique_nodes,
-    }
+    return nodes
 
 
 async def fetch_live_infrastructure(center: dict[str, float]) -> dict:
     latitude, longitude = center["lat"], center["lng"]
-    query = f"""[out:json][timeout:20];
-(
-  nwr(around:6500,{latitude},{longitude})[power~\"^(substation|plant|transformer|generator)$\"];
-  nwr(around:6500,{latitude},{longitude})[amenity~\"^(hospital|clinic)$\"];
-  nwr(around:6500,{latitude},{longitude})[man_made~\"^(water_works|pumping_station|reservoir)$\"];
-  nwr(around:6500,{latitude},{longitude})[railway~\"^(station|halt)$\"];
-  nwr(around:6500,{latitude},{longitude})[public_transport=station];
-);
-out center tags;"""
+    # A roughly 12 km square around the dashboard center, in WGS84.
+    lat_delta, lon_delta = 0.055, 0.057
+    geometry = {
+        "xmin": longitude - lon_delta,
+        "ymin": latitude - lat_delta,
+        "xmax": longitude + lon_delta,
+        "ymax": latitude + lat_delta,
+        "spatialReference": {"wkid": 4326},
+    }
 
-    def request_data() -> dict:
+    def fetch_layer(layer_id: int, layer_name: str, category: str) -> list[dict]:
+        params = urlencode({
+            "where": "1=1",
+            "geometry": json.dumps(geometry, separators=(",", ":")),
+            "geometryType": "esriGeometryEnvelope",
+            "inSR": 4326,
+            "spatialRel": "esriSpatialRelIntersects",
+            "outFields": "*",
+            "returnGeometry": "true",
+            "outSR": 4326,
+            "f": "json",
+        })
         request = Request(
-            "https://overpass.kumi.systems/api/interpreter",
-            data=urlencode({"data": query}).encode(),
+            f"{TGRAC_MAPSERVER}/{layer_id}/query?{params}",
             headers={"User-Agent": "HeatAfter/1.0 (public resilience demonstration)"},
         )
-        with urlopen(request, timeout=25) as response:
-            return json.loads(response.read())
+        with urlopen(request, timeout=12) as response:
+            payload = json.loads(response.read())
+        if payload.get("error"):
+            raise RuntimeError(f"Official GIS layer {layer_id} returned an error")
+        return normalize_official_layer(payload, layer_id, layer_name, category)
 
-    return normalize_live_infrastructure(await asyncio.to_thread(request_data))
+    batches = await asyncio.gather(*(
+        asyncio.to_thread(fetch_layer, layer_id, name, category)
+        for layer_id, name, category in OFFICIAL_LAYERS
+    ))
+    nodes_by_id = {node["id"]: node for batch in batches for node in batch}
+    nodes = list(nodes_by_id.values())
+    return {"source": TGRAC_SOURCE, "count": len(nodes), "nodes": nodes}

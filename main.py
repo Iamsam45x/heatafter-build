@@ -324,12 +324,12 @@ def get_infrastructure():
     return {**list_infrastructure(infrastructure), "datasetVersion": DATASET_VERSION}
 
 
-@app.get("/api/infrastructure/live", response_model=LiveInfrastructureResponse, summary="List live mapped infrastructure", description="Returns mapped power, healthcare, water, and transit facilities from OpenStreetMap via Overpass. Feature coverage depends on community mapping; this is not an authoritative municipal inventory.")
+@app.get("/api/infrastructure/live", response_model=LiveInfrastructureResponse, summary="List official mapped infrastructure", description="Returns point facilities from Government of Telangana TGRAC's Telangana Core Urban Region GIS service. Coverage varies by official layer; this is a separate reference overlay and does not replace synthetic simulation inputs.")
 async def get_live_infrastructure():
     try:
         return await fetch_live_infrastructure(center)
     except Exception as error:
-        raise HTTPException(status_code=503, detail="Live OpenStreetMap infrastructure data is temporarily unavailable") from error
+        raise HTTPException(status_code=503, detail="Official Telangana GIS infrastructure data is temporarily unavailable") from error
 
 
 @app.get("/api/district", response_model=DistrictResponse, summary="Get district metadata", description="Returns the Hyderabad map center, district label, and model data assumptions.", responses={200: documented_response_example("Illustrative district metadata", API_RESPONSE_EXAMPLES["district"])})
