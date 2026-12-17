@@ -3,14 +3,18 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+import os
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Literal
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
+from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from backend import ASSUMPTIONS, DATASET_VERSION
@@ -21,6 +25,22 @@ from backend.infrastructure_service import fetch_live_infrastructure, list_infra
 from backend.scenario_comparison import compare_scenarios
 from backend.simulation import calculated_result
 from backend.weather_service import forecast_fallback, normalize_current, normalize_forecast
+from backend import aqi_service, heat, openaq_client, weather
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    load_dotenv(Path(__file__).resolve().parent / ".env.development.local")
+    task = asyncio.create_task(aqi_service.run_forever())
+    try:
+        yield
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
 
 app = FastAPI(
     title="HeatAfter Simulation API",
@@ -31,6 +51,7 @@ app = FastAPI(
         "scenario inputs, not operational predictions. See response schemas and "
         "endpoint descriptions for field meanings and validation behavior."
     ),
+    lifespan=lifespan,
 )
 app.add_middleware(
     CORSMiddleware,
@@ -396,3 +417,30 @@ async def run_scenario(request: Request):
         return simulate(inputs.tempDelta, inputs.failed, inputs.datasetVersion)
     except ValueError as error:
         return JSONResponse({"error": str(error)}, status_code=422)
+
+
+@app.get("/api/weather")
+async def neighborhood_weather():
+    return await weather.get_weather()
+
+
+@app.get("/api/heat/grid")
+async def heat_grid():
+    return await heat.get_heat_grid()
+
+
+@app.get("/api/air/stations")
+async def air_stations():
+    return await openaq_client.get_air_stations()
+
+
+@app.get("/api/air/aqi")
+def air_quality_index():
+    return aqi_service.snapshot()
+
+
+@app.get("/api/config/cesium")
+def cesium_configuration(response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    token = os.getenv("CESIUM_ION_TOKEN", "").strip()
+    return {"configured": bool(token), "token": token or None}

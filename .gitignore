@@ -9,6 +9,7 @@ __pycache__/
 # next.js
 /.next/
 /out/
+/public/cesium/
 
 # production
 /build
