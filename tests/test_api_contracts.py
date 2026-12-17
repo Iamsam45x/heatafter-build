@@ -126,10 +126,19 @@ def test_openapi_documents_endpoint_response_schemas(client: TestClient):
     assert rankings_schema["items"]["$ref"] == "#/components/schemas/RiskRanking"
     error_schema = paths["/api/simulation/scenario"]["post"]["responses"]["400"]["content"]["application/json"]["schema"]
     assert error_schema["$ref"] == "#/components/schemas/ErrorResponse"
-    assert "temperature increase" in document["components"]["schemas"]["SimulationRunInput"]["properties"]["tempDelta"]["description"]
+    schemas = document["components"]["schemas"]
+    assert "temperature increase" in schemas["SimulationRunInput"]["properties"]["tempDelta"]["description"]
+    assert schemas["SimulationRunInput"]["examples"][0] == {"tempDelta": 2, "failed": ["P-01", "P-02"]}
+
+    scenario_examples = paths["/api/simulation/scenario"]["post"]["requestBody"]["content"]["application/json"]["examples"]
+    assert scenario_examples["singleFailure"]["value"] == {"tempDelta": 2, "failed": ["P-02"]}
+    ranking_params = {param["name"]: param for param in paths["/api/risk/rankings"]["get"]["parameters"]}
+    assert ranking_params["tempDelta"]["examples"]["heatWave"]["value"] == 2
+    assert ranking_params["failed"]["examples"]["multipleFailures"]["value"] == ["P-01", "P-02"]
 
 
 def test_scenario_validation_and_error_contract(client: TestClient):
+
     valid = client.post("/api/simulation/scenario", json={"tempDelta": 2, "failed": ["P-02"]})
     invalid = client.post("/api/simulation/scenario", json={"tempDelta": 7, "failed": ["P-02"]})
     malformed = client.post(

@@ -236,6 +236,15 @@ def simulate(temp_delta: int = 0, failed: list[str] | None = None) -> dict:
 
 
 class ScenarioInput(BaseModel):
+    model_config = {
+        "json_schema_extra": {
+            "examples": [
+                {"tempDelta": 2, "failed": ["P-02"]},
+                {"tempDelta": 4, "failed": []},
+            ]
+        }
+    }
+
     tempDelta: int = Field(ge=0, le=6, description="Illustrative temperature increase in °C, from 0 to 6.")
     failed: list[str] = Field(max_length=1, description="Zero or one known infrastructure ID to mark failed.")
 
@@ -248,6 +257,15 @@ class ScenarioInput(BaseModel):
 
 
 class SimulationRunInput(BaseModel):
+    model_config = {
+        "json_schema_extra": {
+            "examples": [
+                {"tempDelta": 2, "failed": ["P-01", "P-02"]},
+                {"tempDelta": 0, "failed": []},
+            ]
+        }
+    }
+
     tempDelta: int = Field(default=0, ge=0, le=6, description="Illustrative temperature increase in °C, from 0 to 6.")
     failed: list[str] = Field(default_factory=list, description="Known infrastructure IDs to mark failed; defaults to an empty list.")
 
@@ -333,7 +351,7 @@ async def weather_forecast():
 
 
 @app.get("/api/risk/rankings", response_model=list[RiskRanking], summary="Rank infrastructure risk", description="Returns infrastructure ordered by descending risk. Repeat the failed query parameter to include multiple failed node IDs.", responses={422: {"description": "Invalid temperature delta or unknown infrastructure ID."}})
-def risk_rankings(tempDelta: int = Query(default=0, ge=0, le=6, description="Illustrative temperature increase in °C, from 0 to 6."), failed: list[str] = Query(default=[], description="Known infrastructure ID to mark failed; may be repeated.")):
+def risk_rankings(tempDelta: int = Query(default=0, ge=0, le=6, description="Illustrative temperature increase in °C, from 0 to 6.", openapi_examples={"heatWave": {"summary": "Two-degree heat increase", "value": 2}}), failed: list[str] = Query(default=[], description="Known infrastructure ID to mark failed; may be repeated.", openapi_examples={"multipleFailures": {"summary": "Mark two known nodes failed", "value": ["P-01", "P-02"]}})):
     if any(node_id not in known_ids for node_id in failed):
         raise HTTPException(status_code=422, detail="Invalid scenario inputs")
     return simulate(tempDelta, failed)["rankings"]
@@ -351,7 +369,7 @@ def run_simulation(inputs: SimulationRunInput = SimulationRunInput()):
     return {**simulate(inputs.tempDelta, inputs.failed), "tempDelta": inputs.tempDelta, "assumptions": ASSUMPTIONS}
 
 
-@app.post("/api/simulation/scenario", response_model=SimulationResponse, summary="Run validated scenario", description="Runs a scenario with required tempDelta (0–6) and failed (zero or one known infrastructure ID). Invalid JSON or scenario input returns HTTP 400 with an error field.", responses={400: {"model": ErrorResponse, "description": "Malformed JSON or invalid scenario input."}})
+@app.post("/api/simulation/scenario", response_model=SimulationResponse, summary="Run validated scenario", description="Runs a scenario with required tempDelta (0–6) and failed (zero or one known infrastructure ID). Invalid JSON or scenario input returns HTTP 400 with an error field.", responses={400: {"model": ErrorResponse, "description": "Malformed JSON or invalid scenario input."}}, openapi_extra={"requestBody": {"required": True, "content": {"application/json": {"schema": ScenarioInput.model_json_schema(), "examples": {"singleFailure": {"summary": "Heat increase with one failed node", "value": {"tempDelta": 2, "failed": ["P-02"]}}, "heatOnly": {"summary": "Heat increase without a manual failure", "value": {"tempDelta": 4, "failed": []}}}}}}})
 async def run_scenario(request: Request):
     try:
         body = await request.json()
