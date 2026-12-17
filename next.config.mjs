@@ -1,5 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // React-Leaflet 5 / Leaflet 1.9 cannot safely replay map effects in React Strict Mode.
+  reactStrictMode: false,
   typescript: {
     ignoreBuildErrors: true,
   },
