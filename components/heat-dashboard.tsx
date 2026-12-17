@@ -4,26 +4,21 @@ import useSWR from "swr";
 import { useMemo, useState } from "react";
 import { Activity, AlertTriangle, ArrowDownRight, ArrowUpRight, ChevronDown, ChevronRight, CircleHelp, Clock3, Download, Flame, Layers3, MapPin, Radio, RefreshCw, Shield, SlidersHorizontal, ThermometerSun, Wind, X } from "lucide-react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip as ChartTooltip, XAxis, YAxis } from "recharts";
-import type { InfraNode } from "@/lib/heat-model";
+import { getComparisons, getCurrentWeather, getForecast, getInfrastructure, runSimulation as runSimulationRequest, type InfraNode, type SimulationResponse } from "@/lib/api-client";
 const DistrictMap = dynamic(() => import("@/components/district-map").then((mod) => mod.DistrictMap), { ssr: false, loading: () => <div className="map-loading">Loading geographic layers…</div> });
-type Weather = { temperature: number; humidity: number; apparentTemperature: number; windSpeed: number; time: string; source: string; risk: { score: number; level: string } };
-type Forecast = { source: string; hours: Array<{ time: string; temperature: number; apparent: number; risk: number; level: string }> };
-type Result = { nodes: InfraNode[]; failedNodes: number; affectedPopulation: number; criticalInfrastructure: number; districtRisk: number; riskLevel: string; rankings: Array<InfraNode & { risk: number; priority: string }>; timeline: Array<{ step: number; nodeId: string; name: string; reason: string }>; assumptions: string };
-type Comparisons = { baseline: Result; plusTwo: Result; plusFour: Result; plusSix: Result };
-const fetcher = (url: string) => fetch(url).then((r) => { if (!r.ok) throw new Error("Could not load data"); return r.json(); });
 const typeColor: Record<string, string> = { Power: "#e9b949", Health: "#ef654f", Water: "#46b9aa", Transit: "#8b9aaa" };
 const priorityClass = (p: string) => p.toLowerCase();
 const fmtTime = (s: string) => new Date(s).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 export function HeatDashboard() {
-  const { data: weather, mutate: refreshWeather } = useSWR<Weather>("/api/weather/current", fetcher, { refreshInterval: 900000 });
-  const { data: forecast, mutate: refreshForecast } = useSWR<Forecast>("/api/weather/forecast", fetcher, { refreshInterval: 900000 });
-  const { data: infra, mutate: refreshInfrastructure } = useSWR<{ nodes: InfraNode[] }>("/api/infrastructure", fetcher);
-  const { data: comparisons } = useSWR<Comparisons>("/api/simulation/results", fetcher);
-  const [tempDelta, setTempDelta] = useState(2); const [failed, setFailed] = useState<string[]>([]); const [view, setView] = useState("PREDICT"); const [compareA, setCompareA] = useState(2); const [compareB, setCompareB] = useState(6); const [selected, setSelected] = useState<InfraNode | null>(null); const [layerOpen, setLayerOpen] = useState(false); const [visibleTypes, setVisibleTypes] = useState<Record<InfraNode["type"], boolean>>({ Power: true, Health: true, Water: true, Transit: true }); const [busy, setBusy] = useState(false); const [result, setResult] = useState<Result | null>(null);
+  const { data: weather, mutate: refreshWeather } = useSWR("/api/weather/current", getCurrentWeather, { refreshInterval: 900000 });
+  const { data: forecast, mutate: refreshForecast } = useSWR("/api/weather/forecast", getForecast, { refreshInterval: 900000 });
+  const { data: infra, mutate: refreshInfrastructure } = useSWR("/api/infrastructure", getInfrastructure);
+  const { data: comparisons } = useSWR("/api/simulation/results", getComparisons);
+  const [tempDelta, setTempDelta] = useState(2); const [failed, setFailed] = useState<string[]>([]); const [view, setView] = useState("PREDICT"); const [compareA, setCompareA] = useState(2); const [compareB, setCompareB] = useState(6); const [selected, setSelected] = useState<InfraNode | null>(null); const [layerOpen, setLayerOpen] = useState(false); const [visibleTypes, setVisibleTypes] = useState<Record<InfraNode["type"], boolean>>({ Power: true, Health: true, Water: true, Transit: true }); const [busy, setBusy] = useState(false); const [result, setResult] = useState<SimulationResponse | null>(null);
   const liveNodes = useMemo(() => (infra?.nodes ?? []).map((node) => ({ ...node, status: failed.includes(node.id) || result?.nodes.find((n) => n.id === node.id)?.status === "failed" ? "failed" as const : "operational" as const })), [infra, failed, result]);
   const visibleNodes = useMemo(() => liveNodes.filter((node) => visibleTypes[node.type]), [liveNodes, visibleTypes]);
   const metrics = result ?? null; const current = weather?.apparentTemperature ?? 36; const projected = current + tempDelta; const risk = metrics?.districtRisk ?? (weather?.risk.score ?? 55);
-  async function runSimulation() { setBusy(true); try { const response = await fetch("/api/simulation/run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tempDelta, failed }) }); if (!response.ok) throw new Error(); setResult(await response.json()); } catch { setResult(null); } finally { setBusy(false); } }
+  async function runSimulation() { setBusy(true); try { setResult(await runSimulationRequest({ tempDelta, failed })); } catch { setResult(null); } finally { setBusy(false); } }
   function exportReport() { const payload = { generatedAt: new Date().toISOString(), district: "Central Chicago illustrative district", weather, scenario: { tempDelta, failed }, results: metrics, note: metrics?.assumptions ?? "Illustrative model. Not operational advice." }; const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }); const link = document.createElement("a"); link.href = URL.createObjectURL(blob); link.download = "heatafter-situation-report.json"; link.click(); URL.revokeObjectURL(link.href); }
   const chartData = (forecast?.hours ?? []).map((hour) => ({ ...hour, apparent: hour.apparent + tempDelta, label: fmtTime(hour.time) }));
   return <main className="app-shell">

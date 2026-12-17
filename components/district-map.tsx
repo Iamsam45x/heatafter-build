@@ -1,7 +1,7 @@
 "use client";
 import { useMemo } from "react";
 import { CircleMarker, MapContainer, TileLayer, Tooltip, Polyline } from "react-leaflet";
-import type { InfraNode } from "@/lib/heat-model";
+import type { InfraNode } from "@/lib/api-client";
 import "leaflet/dist/leaflet.css";
 const colors: Record<string, string> = { Power: "#e9b949", Health: "#ef654f", Water: "#46b9aa", Transit: "#8b9aaa" };
 export function DistrictMap({ nodes, onSelect }: { nodes: InfraNode[]; onSelect: (node: InfraNode) => void }) {

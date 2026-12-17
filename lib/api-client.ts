@@ -1,0 +1,46 @@
+import createClient from "openapi-fetch";
+import type { components, paths } from "./api-schema";
+
+const client = createClient<paths>({ baseUrl: "" });
+
+type Schemas = components["schemas"];
+
+export type InfraNode = Schemas["InfrastructureNode"];
+export type CurrentWeather = Schemas["CurrentWeatherResponse"];
+export type Forecast = Schemas["ForecastResponse"];
+export type SimulationResult = Schemas["SimulationResult"];
+export type SimulationResponse = Schemas["SimulationResponse"];
+export type ComparisonResponse = Schemas["ComparisonResponse"];
+
+function unwrapData<T>(data: T | undefined, error: unknown, message: string): T {
+  if (error || data === undefined) {
+    throw new Error(message);
+  }
+
+  return data;
+}
+
+export async function getCurrentWeather() {
+  const { data, error } = await client.GET("/api/weather/current");
+  return unwrapData(data, error, "Could not load current weather");
+}
+
+export async function getForecast() {
+  const { data, error } = await client.GET("/api/weather/forecast");
+  return unwrapData(data, error, "Could not load the heat forecast");
+}
+
+export async function getInfrastructure() {
+  const { data, error } = await client.GET("/api/infrastructure");
+  return unwrapData(data, error, "Could not load infrastructure");
+}
+
+export async function getComparisons() {
+  const { data, error } = await client.GET("/api/simulation/results");
+  return unwrapData(data, error, "Could not load comparison scenarios");
+}
+
+export async function runSimulation(input: Schemas["SimulationRunInput"]) {
+  const { data, error } = await client.POST("/api/simulation/run", { body: input });
+  return unwrapData(data, error, "Could not run the simulation");
+}
